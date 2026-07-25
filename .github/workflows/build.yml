@@ -48,9 +48,10 @@ jobs:
           PY
           pip install --no-build-isolation ./vgsrc/vgamepad-*/
 
-      - name: Verify imports
-        run: python -c "import bleak, vgamepad; print('deps ok')"
-
+      # Note: do NOT try to `import vgamepad` here as a sanity check - it
+      # opens the ViGEmBus device at import time and dies with
+      # VIGEM_ERROR_BUS_NOT_FOUND on a runner with no driver installed.
+      # PyInstaller only needs to analyse the package, not execute it.
       - name: Build exe
         run: pyinstaller --onefile --noconsole --name Switch2ProBLE switch2pro_gui.py
 
