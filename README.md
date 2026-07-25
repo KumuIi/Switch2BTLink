@@ -45,6 +45,22 @@ Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/r
 
 No gyro, no rumble (a virtual Xbox pad can't express them), digital triggers. For gyro/mouse, see [joycon2cpp](https://github.com/TheFrano/joycon2cpp).
 
+## Compatibility
+
+**Tested on: Windows 10 (x64) with the Switch 2 Pro Controller only.**
+
+Should theoretically also work on (untested — reports welcome):
+
+- Windows 11 — same Bluetooth LE and ViGEm stack
+- Windows 10 x86 / ARM64 — the ViGEmBus driver supports both
+- Any Bluetooth 4.0+ adapter with BLE support
+
+Not supported: Joy-Con 2 and NSO GameCube controllers (different data layout — use [joycon2cpp](https://github.com/TheFrano/joycon2cpp)), Windows versions older than 10, macOS/Linux (ViGEmBus is Windows-only).
+
+## Questions / Issues
+
+Found a bug or need help? Open a [GitHub issue](../../issues), DM me on Discord (**kumuii**), or mail me: [chripers08@gmail.com](mailto:chripers08@gmail.com)
+
 ## Credits
 
 - BLE protocol reverse engineering: [@german77](https://github.com/german77)

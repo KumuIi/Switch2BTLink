@@ -17,6 +17,11 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
+        env:
+          # vgamepad's installer normally launches the interactive ViGEmBus
+          # driver setup, which hangs forever on a headless CI runner.
+          # The driver isn't needed to BUILD the exe, only to run it.
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: pip install bleak vgamepad pyinstaller
 
       - name: Build exe
