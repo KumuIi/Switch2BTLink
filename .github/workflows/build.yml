@@ -9,6 +9,11 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 20
+    # Needed so the tag build can upload the exe onto the GitHub release.
+    # Without this the default token is read-only and the attach step fails
+    # with "Resource not accessible by integration".
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
