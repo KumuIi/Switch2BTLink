@@ -1,3 +1,63 @@
+name: Build Windows exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install bleak + pyinstaller
+        run: pip install bleak pyinstaller
+
+      # vgamepad publishes no Windows wheel, so pip builds the sdist and its
+      # setup.py fires `msiexec /i ViGEmBusSetup_x64.msi` - an interactive MSI
+      # that hangs forever on a headless runner. The driver is only needed to
+      # RUN the exe (the end user installs it), never to build it, so we
+      # neutralise that one call and install from the patched source.
+      - name: Install vgamepad (patched, no interactive driver install)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip download vgamepad --no-deps --no-binary :all: -d vgsrc
+          tar -xzf vgsrc/vgamepad-*.tar.gz -C vgsrc
+          python - <<'PY'
+          import pathlib
+          setup = next(pathlib.Path("vgsrc").glob("vgamepad-*/setup.py"))
+          src = setup.read_text()
+          needle = "subprocess.call(['msiexec', '/i', '%s' % str(pathMsi)], shell=True)"
+          assert needle in src, "vgamepad setup.py changed - this patch needs updating"
+          setup.write_text(src.replace(needle, "pass  # patched in CI: ViGEmBus is installed by the end user"))
+          print("patched", setup)
+          PY
+          pip install vgsrc/vgamepad-*/
+
+      - name: Verify imports
+        run: python -c "import bleak, vgamepad; print('deps ok')"
+
+      - name: Build exe
+        run: pyinstaller --onefile --noconsole --name Switch2ProBLE switch2pro_gui.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Switch2ProBLE
+          path: dist/Switch2ProBLE.exe
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Switch2ProBLE.exe
 
 name: Build Windows exe
 
