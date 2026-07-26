@@ -57,8 +57,31 @@ jobs:
       # opens the ViGEmBus device at import time and dies with
       # VIGEM_ERROR_BUS_NOT_FOUND on a runner with no driver installed.
       # PyInstaller only needs to analyse the package, not execute it.
+      # --additional-hooks-dir picks up pyinstaller_hooks/hook-vgamepad.py, which
+      # collects ViGEmClient.dll. vgamepad loads that DLL via ctypes with a path
+      # built at runtime, so PyInstaller's analyser cannot see it and v1.0 shipped
+      # without it - the exe died at import with FileNotFoundError on
+      # ...\_MEIxxxxx\vgamepad\win\vigem\client\x64\ViGEmClient.dll
       - name: Build exe
-        run: pyinstaller --onefile --noconsole --name Switch2ProBLE switch2pro_gui.py
+        run: >
+          pyinstaller --onefile --noconsole --name Switch2ProBLE
+          --additional-hooks-dir pyinstaller_hooks
+          switch2pro_gui.py
+
+      # Fail the build here rather than in a user's hands: the DLL must be inside
+      # the onefile archive at the exact path vigem_client.py will look for.
+      - name: Verify ViGEmClient.dll was bundled
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m PyInstaller.utils.cliutils.archive_viewer --log dist/Switch2ProBLE.exe > toc.txt 2>&1 || true
+          if grep -qi "vigem/client/x64/ViGEmClient.dll\|vigem\\\\client\\\\x64\\\\ViGEmClient.dll" toc.txt; then
+            echo "OK: ViGEmClient.dll is in the bundle"
+          else
+            echo "FAIL: ViGEmClient.dll missing from bundle - the hook did not fire"
+            grep -i "vigem\|vgamepad" toc.txt || echo "(no vgamepad entries at all)"
+            exit 1
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

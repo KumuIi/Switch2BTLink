@@ -26,14 +26,27 @@ from tkinter.scrolledtext import ScrolledText
 try:
     from bleak import BleakScanner, BleakClient
     import vgamepad as vg
-except ImportError:
+except (ImportError, OSError) as exc:
+    # OSError matters as much as ImportError here. Two distinct failures land on it:
+    #
+    #  1. In a PyInstaller build, a missing ViGEmClient.dll raises
+    #     PyInstallerImportError, which subclasses OSError - NOT ImportError. A bare
+    #     `except ImportError` lets it through, and because we build with --noconsole
+    #     the user sees the app do absolutely nothing. That is what shipped in v1.0.
+    #  2. vgamepad reaches ViGEmBus through ctypes, so driver problems surface as
+    #     OSError too.
+    #
+    # Either way, show the reason instead of dying silently.
     import tkinter.messagebox as mb
     root = tk.Tk(); root.withdraw()
     mb.showerror(
-        "Missing dependencies",
-        "Run:  pip install bleak vgamepad\n\n"
-        "Also make sure the ViGEmBus driver is installed:\n"
-        "https://github.com/nefarius/ViGEmBus/releases/latest",
+        "Switch2ProBLE can't start",
+        "Failed to load a required component:\n\n"
+        f"{type(exc).__name__}: {exc}\n\n"
+        "Most likely fix - install the ViGEmBus driver, then reopen this app:\n"
+        "https://github.com/nefarius/ViGEmBus/releases/latest\n\n"
+        "If you are running from source instead of the .exe:\n"
+        "    pip install bleak vgamepad",
     )
     sys.exit(1)
 
