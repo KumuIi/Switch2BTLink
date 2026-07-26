@@ -108,11 +108,19 @@ jobs:
       #
       # --add-data puts the driver installer at vigem_driver/ inside the bundle,
       # which is where vigem_bootstrap.find_bundled_installer() looks.
+      #
+      # --icon embeds the icon in the exe itself (what Explorer, the taskbar and a
+      # desktop shortcut display). The second --add-data ships the same .ico as a
+      # runtime file, which is a separate thing: Tk needs a real file on disk to set
+      # the window icon via iconbitmap(). Both are needed.
       - name: Build exe
         run: >
           pyinstaller --onefile --noconsole --name Switch2ProBLE
+          --icon assets/Switch2BTLink.ico
           --additional-hooks-dir pyinstaller_hooks
           --add-data "vendor/ViGEmBus_Setup.exe;vigem_driver"
+          --add-data "assets/Switch2BTLink.ico;assets"
+          --add-data "assets/Switch2BTLink.png;assets"
           switch2pro_gui.py
 
       # Fail the build here rather than in a user's hands: the DLL must be inside the

@@ -30,6 +30,12 @@ Details, since it's a driver and you should know what you're running:
 
 Heads up: an unsigned hobby exe that launches a driver installer makes antivirus a little jumpier than usual. The exe is built by GitHub Actions straight from this source — the [workflow](https://github.com/KumuIi/Switch2BTLink/blob/main/.github/workflows/build.yml) is right there, and so is [every line it builds](https://github.com/KumuIi/Switch2BTLink).
 
+## New: it has a face now
+
+The exe carries a proper icon, so it looks like an app in Explorer, the taskbar and Alt-Tab instead of a blank default. The GUI window uses it too.
+
+Running from the ZIP or from source? There's a new **`create_desktop_shortcut.bat`** that builds a desktop shortcut pointing at `start_switch2pro.bat` with the right icon, plus a standalone multi-resolution `assets/Switch2BTLink.ico` you can point any shortcut of your own at.
+
 ## Also
 
 - Startup failures now distinguish between a missing driver (fixable in place), a packaging bug (my problem — please file an issue), and missing Python packages (only reachable when running from source), and give the right advice for each.

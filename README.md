@@ -1,4 +1,14 @@
-# Switch2BTLink — Switch 2 Pro Controller over Bluetooth on PC
+<div align="center">
+
+<img src="assets/Switch2BTLink.png" alt="Switch2BTLink" width="180">
+
+# Switch2BTLink
+
+Use your Nintendo Switch 2 Pro Controller wirelessly on Windows — no app install on the controller side, no Windows pairing.
+
+</div>
+
+---
 
 **What it does:** lets you use a Nintendo Switch 2 Pro Controller **wirelessly on Windows**. Windows can't do this natively — the controller speaks Bluetooth LE and never shows up as a gamepad. This tool connects to it directly over BLE and presents it to your games as a **virtual Xbox 360 controller**, so it works in Steam and everywhere else.
 
@@ -21,6 +31,7 @@ Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/r
 1. Code → **Download ZIP**, extract.
 2. Double-click **`setup.bat`** — checks/installs the driver, Python, and the two packages.
 3. Double-click **`start_switch2pro.bat`** to launch.
+4. Optional: double-click **`create_desktop_shortcut.bat`** to put a proper Switch2BTLink icon on your desktop instead of launching from the folder every time.
 
 ### 🔴 Full DIY — everything by hand
 1. Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest), reboot.
@@ -36,6 +47,12 @@ Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/r
    ```
 
    `--additional-hooks-dir` is **required**. vgamepad loads `ViGEmClient.dll` through `ctypes` using a path built at runtime, so PyInstaller can't see it and silently omits it — the resulting exe dies at import. [`pyinstaller_hooks/hook-vgamepad.py`](pyinstaller_hooks/hook-vgamepad.py) collects it and fails the build if it can't. To also bundle the driver installer, drop `ViGEmBus_Setup.exe` in `vendor/` and add `--add-data "vendor/ViGEmBus_Setup.exe;vigem_driver"`.
+
+## Desktop shortcut
+
+The prebuilt `.exe` carries its own icon — drag it to your desktop, or right-click → *Send to* → *Desktop (create shortcut)*, and it looks right straight away.
+
+Running from the ZIP or from source, you launch through `start_switch2pro.bat`, which would otherwise give you a generic script icon. Double-click **`create_desktop_shortcut.bat`** and it builds a proper shortcut using [`assets/Switch2BTLink.ico`](assets/Switch2BTLink.ico). The `.ico` is a normal multi-resolution icon (16→256 px), so feel free to point any shortcut of your own at it — right-click → *Properties* → *Change Icon*.
 
 ## Usage
 

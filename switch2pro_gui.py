@@ -18,6 +18,7 @@ Console version: see switch2pro_ble.py in this repo.
 """
 
 import asyncio
+import os
 import queue
 import threading
 import sys
@@ -266,12 +267,57 @@ STATE_TEXT = {"stopped": "Not connected", "scanning": "Scanning — hold sync bu
               "connecting": "Connecting...", "connected": "Connected"}
 
 
+def _asset(name):
+    """
+    Absolute path to a file in assets/, whether frozen or running from source.
+
+    PyInstaller onefile extracts bundled data to sys._MEIPASS; from source the
+    assets folder sits next to this script.
+    """
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "assets", name)
+
+
+def _apply_window_icon(window):
+    """
+    Best-effort window/taskbar icon. Purely cosmetic, so every failure is ignored -
+    a missing icon must never stop the app from running.
+    """
+    # Without an explicit AppUserModelID, Windows groups the window under the host
+    # interpreter (pythonw.exe) and shows *its* icon in the taskbar. Only matters
+    # when running from source; the frozen exe has its own identity.
+    if sys.platform == "win32" and not getattr(sys, "frozen", False):
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KumuIi.Switch2BTLink")
+        except Exception:
+            pass
+
+    icon = _asset("Switch2BTLink.ico")
+    if not os.path.isfile(icon):
+        return
+    try:
+        window.iconbitmap(default=icon)
+    except Exception:
+        # Non-Windows Tk, or an .ico Tk dislikes. Fall back to a PhotoImage; keep a
+        # reference on the window or Tk will garbage-collect it and drop the icon.
+        try:
+            png = _asset("Switch2BTLink.png")
+            if os.path.isfile(png):
+                window._icon_ref = tk.PhotoImage(file=png)
+                window.iconphoto(True, window._icon_ref)
+        except Exception:
+            pass
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Switch 2 Pro — BLE Connector")
         self.geometry("560x420")
         self.minsize(460, 320)
+        _apply_window_icon(self)
 
         self.events = queue.Queue()
         self.worker = None
