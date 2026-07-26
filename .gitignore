@@ -1,0 +1,15 @@
+# PyInstaller
+build/
+dist/
+*.spec
+
+# The ViGEmBus installer is fetched and signature-verified at build time by
+# .github/workflows/build.yml rather than committed - keeps a 6 MB binary out of
+# git history. See pyinstaller_hooks/hook-vgamepad.py for the full reasoning.
+vendor/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/

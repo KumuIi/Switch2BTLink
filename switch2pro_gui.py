@@ -9,6 +9,8 @@ Requirements (Windows 10/11):
   - Python 3.10+ with tkinter (included in the python.org installer)
   - pip install bleak vgamepad
   - ViGEmBus driver: https://github.com/nefarius/ViGEmBus/releases/latest
+    (the prebuilt .exe bundles this installer and offers to run it on first
+    launch if the driver is missing - see vigem_bootstrap.py)
   - Bluetooth 4.0+ adapter
 
 Protocol credit: @german77's reverse engineering; joycon2py / joycon2cpp (MIT).
@@ -26,29 +28,25 @@ from tkinter.scrolledtext import ScrolledText
 try:
     from bleak import BleakScanner, BleakClient
     import vgamepad as vg
-except (ImportError, OSError) as exc:
-    # OSError matters as much as ImportError here. Two distinct failures land on it:
+except Exception as _exc:  # noqa: BLE001 - see below; this must be broad
+    # `except ImportError` is not enough here, and neither is (ImportError, OSError).
+    # Three different exception types can come out of `import vgamepad`:
     #
-    #  1. In a PyInstaller build, a missing ViGEmClient.dll raises
-    #     PyInstallerImportError, which subclasses OSError - NOT ImportError. A bare
-    #     `except ImportError` lets it through, and because we build with --noconsole
-    #     the user sees the app do absolutely nothing. That is what shipped in v1.0.
-    #  2. vgamepad reaches ViGEmBus through ctypes, so driver problems surface as
-    #     OSError too.
+    #  1. Missing ViGEmBus driver -> bare Exception("VIGEM_ERROR_BUS_NOT_FOUND").
+    #     vgamepad creates its VBUS global at *module level* in virtual_gamepad.py,
+    #     and check_err() raises plain Exception. So it happens on this import line,
+    #     not when the user clicks Connect.
+    #  2. Missing ViGEmClient.dll in a frozen build -> PyInstallerImportError,
+    #     which subclasses OSError, NOT ImportError. This was the v1.0 bug.
+    #  3. bleak/vgamepad not installed -> ImportError. Source runs only.
     #
-    # Either way, show the reason instead of dying silently.
-    import tkinter.messagebox as mb
-    root = tk.Tk(); root.withdraw()
-    mb.showerror(
-        "Switch2ProBLE can't start",
-        "Failed to load a required component:\n\n"
-        f"{type(exc).__name__}: {exc}\n\n"
-        "Most likely fix - install the ViGEmBus driver, then reopen this app:\n"
-        "https://github.com/nefarius/ViGEmBus/releases/latest\n\n"
-        "If you are running from source instead of the .exe:\n"
-        "    pip install bleak vgamepad",
-    )
-    sys.exit(1)
+    # Since we build with --noconsole, anything uncaught here means the exe appears
+    # to do nothing at all when double-clicked. vigem_bootstrap tells the three
+    # cases apart and, for a missing driver, offers to run the bundled installer.
+    from vigem_bootstrap import handle_import_failure
+
+    handle_import_failure(_exc)  # always exits
+    sys.exit(1)  # unreachable, kept so static analysis sees the exit
 
 # ----------------------------- BLE protocol --------------------------------
 

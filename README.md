@@ -6,14 +6,16 @@ Comes with a small GUI: connection status, live input rate, activity log, one-cl
 
 ## Setup — pick your style
 
-Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) (creates the virtual controller). `setup.bat` can install it for you.
+Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) (creates the virtual controller). **The .exe now installs it for you** — the other paths use `setup.bat` or you do it by hand.
 
 ### 🟢 Easiest — just an .exe
 1. Download `Switch2ProBLE.exe` from the [Releases](../../releases) page.
-2. Download and run [`setup.bat`](setup.bat) once (installs the driver), or install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) yourself. Reboot.
-3. Run the .exe. Done — no Python needed.
+2. Run it. If the ViGEmBus driver isn't installed yet, the app offers to install it — click **Yes**, approve the Windows admin prompt, finish the setup wizard, and the app restarts itself.
+3. Play. No Python, no separate downloads.
 
-> The .exe is built automatically by GitHub Actions from this exact source — see the [workflow](.github/workflows/build.yml). Unsigned hobby executables sometimes trip generic antivirus heuristics; if in doubt, use one of the paths below and read the code yourself.
+> **About that driver prompt:** the .exe carries the official ViGEmBus 1.22.0 installer, signed by its author (Nefarius, BSD-3-Clause) and bundled unmodified. CI downloads it and verifies the Authenticode signature at build time — see the [workflow](.github/workflows/build.yml). The app never installs anything silently: you get the real ViGEmBus wizard and Windows asks your permission, because a kernel driver can't be installed without it. Prefer to do it yourself? Click **No** and install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) manually.
+
+> The .exe is built automatically by GitHub Actions from this exact source. Unsigned hobby executables sometimes trip generic antivirus heuristics — and an unsigned exe that launches a driver installer trips them a bit more readily. If in doubt, use one of the paths below and read the code yourself.
 
 ### 🟡 Mix — ZIP + auto-setup
 1. Code → **Download ZIP**, extract.
@@ -25,7 +27,15 @@ Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/r
 2. Install [Python 3.10+](https://www.python.org/downloads/) (tick *"Add python.exe to PATH"*).
 3. `pip install bleak vgamepad`
 4. `python switch2pro_gui.py` — or `python switch2pro_ble.py` for the minimal console version.
-5. Optional: build your own .exe with `pip install pyinstaller` then `pyinstaller --onefile --noconsole --name Switch2ProBLE switch2pro_gui.py`.
+5. Optional: build your own .exe with `pip install pyinstaller` then:
+
+   ```
+   pyinstaller --onefile --noconsole --name Switch2ProBLE ^
+     --additional-hooks-dir pyinstaller_hooks ^
+     switch2pro_gui.py
+   ```
+
+   `--additional-hooks-dir` is **required**. vgamepad loads `ViGEmClient.dll` through `ctypes` using a path built at runtime, so PyInstaller can't see it and silently omits it — the resulting exe dies at import. [`pyinstaller_hooks/hook-vgamepad.py`](pyinstaller_hooks/hook-vgamepad.py) collects it and fails the build if it can't. To also bundle the driver installer, drop `ViGEmBus_Setup.exe` in `vendor/` and add `--add-data "vendor/ViGEmBus_Setup.exe;vigem_driver"`.
 
 ## Usage
 
@@ -39,6 +49,8 @@ Every variant needs the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/r
 - **First attempts fail with "services not ready"** — normal on Windows, the tool auto-retries. Keep holding sync.
 - **Controller refuses to connect after several rapid attempts** — internal cooldown; wait ~2 minutes.
 - **"Could not create virtual gamepad"** — ViGEmBus missing/broken. Reinstall [v1.22.0](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0), reboot.
+- **Driver setup finished but the app still says the driver is missing** — run the ViGEmBus setup a second time. This is a known quirk of the 1.22.0 release ("in-place upgrade doesn't work… you simply need to run the setup twice"). Reboot if that doesn't do it.
+- **The .exe does nothing at all when double-clicked** — that was the v1.0 bug: the build was missing `ViGEmClient.dll`, and since it's built with `--noconsole` the crash was invisible. Fixed in v1.0.1; any failure now shows a dialog explaining itself. Grab the latest release.
 - **Don't pair via Windows Bluetooth settings** — this tool connects directly; Windows pairing isn't needed and doesn't work.
 
 ## Limitations
