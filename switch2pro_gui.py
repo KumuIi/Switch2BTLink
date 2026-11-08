@@ -2,7 +2,8 @@
 switch2pro_gui.py — Switch 2 Pro Controller -> PC over Bluetooth LE, with a small GUI.
 
 Shows connection status, live input rate, a full activity log (so you always see
-what's happening in the background), and Connect / Disconnect buttons.
+what's happening in the background), and Connect / Disconnect buttons. Scanning
+starts automatically on launch; Connect restarts it after a Disconnect.
 Exposes the controller as a virtual Xbox 360 pad via the ViGEmBus driver.
 
 Requirements (Windows 10/11):
@@ -356,7 +357,11 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(100, self._poll_events)
         self.after(1000, self._poll_rate)
-        self._append_log("Welcome! Press Connect, then hold the controller's sync button.")
+        self._append_log("Welcome! Searching starts automatically - hold the controller's sync button.")
+        # Start scanning right away instead of waiting for a Connect click. Done via
+        # after() rather than calling on_connect() directly so the window is drawn
+        # and mainloop is pumping events before the worker starts emitting them.
+        self.after(200, self.on_connect)
 
     # --- actions ---
     def on_connect(self):

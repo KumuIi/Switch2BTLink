@@ -57,7 +57,7 @@ Running from the ZIP or from source, you launch through `start_switch2pro.bat`, 
 ## Usage
 
 1. Make sure the controller is **not** connected to your Switch 2 (console asleep / controller off).
-2. Press **Connect** in the GUI.
+2. Start the app — it begins searching for the controller right away (no need to press **Connect**; that button is only for restarting the search after a **Disconnect**).
 3. **Hold the sync button** (small button on the controller's top edge) until the status turns green.
 4. Play.
 
