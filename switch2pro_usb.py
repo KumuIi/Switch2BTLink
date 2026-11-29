@@ -303,20 +303,27 @@ class HidStream:
         self.close()
 
     def stream(self, on_report, stop, first_timeout=None, on_first=None,
-               on_idle=None) -> str:
+               on_idle=None, stall_timeout=None) -> str:
         """
         Call on_report(data) for every input report until stopped.
 
         Returns "stopped" (stop event set), "no_data" (nothing within
-        first_timeout seconds) or "lost" (read failed - usually unplugged).
+        first_timeout seconds), "stalled" (reports had been arriving, then none
+        for stall_timeout seconds) or "lost" (read failed - usually unplugged).
         on_idle() runs about every 250 ms, for housekeeping in the caller's thread.
+
+        Why "stalled" exists: a read handle can stop receiving reports without any
+        error while the controller keeps streaming to everyone else (seen in
+        testing, around Steam restarting / a second app reading the controller).
+        The controller sends every 4 ms, so a second of silence means this handle
+        is dead and the caller should reopen it.
         """
         buf = ctypes.create_string_buffer(64)
         got = wt.DWORD()
         ov = OVERLAPPED(hEvent=self.event)
         started = time.monotonic()
         seen = False
-        last_idle = started
+        last_idle = last_report = started
         while not stop.is_set():
             ok = _k32.ReadFile(self.handle, buf, 64, None, ctypes.byref(ov))
             if not ok and ctypes.get_last_error() != ERROR_IO_PENDING:
@@ -328,18 +335,25 @@ class HidStream:
                 if r != WAIT_TIMEOUT:
                     return "lost"
                 now = time.monotonic()
-                if stop.is_set() or (not seen and first_timeout is not None
-                                     and now - started > first_timeout):
+                reason = None
+                if stop.is_set():
+                    reason = "stopped"
+                elif not seen and first_timeout is not None and now - started > first_timeout:
+                    reason = "no_data"
+                elif seen and stall_timeout is not None and now - last_report > stall_timeout:
+                    reason = "stalled"
+                if reason:
                     _k32.CancelIoEx(self.handle, ctypes.byref(ov))
                     _k32.GetOverlappedResult(self.handle, ctypes.byref(ov),
                                              ctypes.byref(got), True)
-                    return "stopped" if stop.is_set() else "no_data"
+                    return reason
                 if on_idle:
                     on_idle()
                     last_idle = now
             if not _k32.GetOverlappedResult(self.handle, ctypes.byref(ov),
                                             ctypes.byref(got), False):
                 return "lost"
+            last_report = time.monotonic()
             if not seen:
                 seen = True
                 if on_first:

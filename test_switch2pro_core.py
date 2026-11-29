@@ -228,9 +228,21 @@ class UsbReports(unittest.TestCase):
         b = usb.process_usb(usb_packet("A", "ZR", "GL", "Up", "GR", **stick), now=1.0)
         self.assertEqual(a, b)
 
-    def test_rejects_other_reports(self):
+    def test_usb_common_report_0x05(self):
+        # After Steam re-initialises the controller it streams 0x05 over USB:
+        # report ID + the Bluetooth payload. Same input -> same output.
+        stick = dict(left=(raw_for(0.5), raw_for(-0.3)), right=(raw_for(0.9), 2048))
+        ble = packet("A", "GL", "ZR", **stick)
+        a = InputProcessor().process(ble, now=1.0)
+        b = InputProcessor().process_usb(bytes([0x05]) + bytes(ble), now=1.0)
+        self.assertEqual(a, b)
+
+    def test_rejects_other_reports_and_says_so_once(self):
         p = InputProcessor()
-        self.assertIsNone(p.process_usb(usb_packet(report_id=0x05)))
+        self.assertIsNone(p.process_usb(usb_packet(report_id=0x30)))
+        self.assertIsNone(p.process_usb(usb_packet(report_id=0x30)))
+        self.assertEqual(len(p.messages), 1)
+        self.assertIn("0x30", p.messages[0])
         self.assertIsNone(p.process_usb(bytearray(8)))
 
     def test_connection_setting_sanitized(self):

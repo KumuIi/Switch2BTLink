@@ -119,6 +119,7 @@ STICK_RANGE = 1 / 1.7
 # controller streams over USB once started (see switch2pro_usb.py).
 # ---------------------------------------------------------------------------
 USB_REPORT_ID = 0x09
+USB_COMMON_REPORT_ID = 0x05   # report ID + Bluetooth payload (see process_usb)
 USB_BUTTON_BITS = {   # name: (byte index, mask)
     "B": (3, 0x01), "A": (3, 0x02), "Y": (3, 0x04), "X": (3, 0x08),
     "R": (3, 0x10), "ZR": (3, 0x20), "Plus": (3, 0x40), "RStick": (3, 0x80),
@@ -444,6 +445,7 @@ class InputProcessor:
         self.centers = [[2048, 2048], [2048, 2048]]   # left, right
         self._calib = None
         self.messages = deque()        # human-readable notes for the log
+        self._unknown_report = None    # last unknown USB report ID already reported
         # Last seen values, for the live tester in the GUI.
         self.raw_buttons = 0
         self.raw_sticks = ((0.0, 0.0), (0.0, 0.0))     # centered, full tilt = 1.0
@@ -489,12 +491,27 @@ class InputProcessor:
                                    data[10:13], data[13:16], now)
 
     def process_usb(self, data, now: float | None = None) -> OutputState | None:
-        """USB report 0x09, translated to the Bluetooth button layout."""
-        if len(data) < 12 or data[0] != USB_REPORT_ID:
-            return None
-        t = _USB_TABLES
-        buttons = t[0][data[3]] | t[1][data[4]] | t[2][data[5]]
-        return self.process_fields(buttons, data[6:9], data[9:12], now)
+        """
+        A USB input report. The controller sends one of two formats, depending on
+        who started it: 0x09 (Pro report - our own start-up commands, SDL,
+        procon2tool) or 0x05 (the common report - seen after Steam restarted and
+        re-initialised the controller). 0x05 over USB is the report ID followed by
+        exactly the Bluetooth payload, so it reuses the Bluetooth parser.
+        """
+        if len(data) >= 12 and data[0] == USB_REPORT_ID:
+            t = _USB_TABLES
+            buttons = t[0][data[3]] | t[1][data[4]] | t[2][data[5]]
+            return self.process_fields(buttons, data[6:9], data[9:12], now)
+        if len(data) >= 17 and data[0] == USB_COMMON_REPORT_ID:
+            return self.process(data[1:], now)
+        if data and data[0] != self._unknown_report:
+            # Never drop input silently: this is what made a "connected" app look
+            # frozen before 0x05 was understood.
+            self._unknown_report = data[0]
+            self.messages.append(f"Controller sent an unknown USB report format "
+                                 f"(0x{data[0]:02x}) - it can't be read. Unplug and "
+                                 f"replug the controller.")
+        return None
 
     def process_fields(self, buttons: int, left_stick, right_stick,
                        now: float | None = None) -> OutputState:

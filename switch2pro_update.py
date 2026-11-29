@@ -26,7 +26,7 @@ import sys
 import tempfile
 import urllib.request
 
-APP_VERSION = "1.1.0"   # must match the release tag (CI checks this on tag builds)
+APP_VERSION = "1.1.1"   # must match the release tag (CI checks this on tag builds)
 REPO = "KumuIi/Switch2BTLink"
 ASSET_NAME = "Switch2ProBLE.exe"
 LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"

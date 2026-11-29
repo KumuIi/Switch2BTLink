@@ -235,6 +235,9 @@ class Worker:
 # ----------------------------- USB worker ----------------------------------
 # Same GUI-facing API as Worker, but a plain thread: no asyncio needed for USB.
 
+USB_STALL_SECONDS = 1.0   # no report for this long while connected -> reconnect
+
+
 class UsbWorker:
     def __init__(self, events: "queue.Queue", processor: InputProcessor,
                  auto: bool = False):
@@ -290,11 +293,18 @@ class UsbWorker:
         handler = make_handler(self.processor, gamepad, usb=True)
         stop = self.stop_event
         started_by_us = False
+        recovery = {"active": False}   # reopening after a stall, not a fresh connect
 
         def on_report(data):
             handler(None, data)
 
         def on_first():
+            if recovery["active"]:
+                recovery["active"] = False
+                self._emit("state", "connected", "Switch 2 Pro Controller (USB cable)")
+                self._log("USB input is flowing again.")
+                self._last_msg = None
+                return
             self.processor.stats.reset()
             if self.processor.settings.auto_center:
                 self.processor.start_calibration()
@@ -328,7 +338,8 @@ class UsbWorker:
                 try:
                     with usb.HidStream(path) as hid:
                         result = hid.stream(on_report, stop, first_timeout=0.5,
-                                            on_first=on_first, on_idle=self._drain)
+                                            on_first=on_first, on_idle=self._drain,
+                                            stall_timeout=USB_STALL_SECONDS)
                         if result == "no_data":
                             self._log_once("Controller is plugged in but not sending "
                                            "input yet - sending USB start-up commands...")
@@ -340,7 +351,8 @@ class UsbWorker:
                                 stop.wait(3.0)
                                 continue
                             result = hid.stream(on_report, stop, first_timeout=2.0,
-                                                on_first=on_first, on_idle=self._drain)
+                                                on_first=on_first, on_idle=self._drain,
+                                                stall_timeout=USB_STALL_SECONDS)
                     if result == "no_data":
                         self._log_once("Still no input after the start-up commands. "
                                        "Unplug and replug the controller.")
@@ -349,6 +361,15 @@ class UsbWorker:
                         self._log("USB connection lost (cable unplugged?).")
                         self._last_msg = None
                         stop.wait(0.5)
+                    elif result == "stalled":
+                        # Watchdog: the controller streams every 4 ms, so a silent
+                        # second means this read handle died without an error.
+                        # Reopen it (and resend the start-up commands if needed).
+                        self._log(f"No USB input for over {USB_STALL_SECONDS:g} s although "
+                                  f"the controller is still plugged in - reconnecting...")
+                        recovery["active"] = True
+                        self._last_msg = None
+                        stop.wait(0.2)
                 except usb.UsbError as e:
                     self._log_once(str(e))
                     stop.wait(2.0)
