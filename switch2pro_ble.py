@@ -8,10 +8,12 @@ How it works (the whole trick, in 4 steps):
   1. Scan for BLE advertisements with Nintendo's manufacturer ID (1363) and the
      Switch 2 controller data prefix (01 00 03 7E). No Windows pairing/bonding needed.
   2. Connect via GATT and subscribe to the input-report characteristic — the controller
-     streams its full state (~120Hz) as raw notifications.
+     streams its full state as raw notifications - once per BLE connection event,
+     which Windows 10 fixes at 60 ms (~17 Hz).
   3. Optionally write two small init commands (player LED pattern + enable extended reports).
-  4. Parse each notification (button bitmap, 12-bit packed sticks) and feed a virtual
-     Xbox 360 pad created through the ViGEmBus driver.
+  4. Parse each notification (button bitmap, 12-bit packed sticks), apply your
+     settings (see switch2pro_core.py) and feed a virtual Xbox 360 pad created
+     through the ViGEmBus driver.
 
 Requirements (Windows 10/11):
   - Python 3.10+          https://python.org
@@ -41,100 +43,17 @@ except ImportError:
     print("(vgamepad also needs the ViGEmBus driver installed — see header of this file)")
     sys.exit(1)
 
-# ---------------------------------------------------------------------------
-# BLE identifiers (from reverse-engineered Switch 2 controller protocol)
-# ---------------------------------------------------------------------------
+from switch2pro_core import (
+    ENABLE_FULL_REPORTS_1, ENABLE_FULL_REPORTS_2, INPUT_REPORT_UUID,
+    NINTENDO_MANUFACTURER_ID, SET_LED_P1, SWITCH2_DATA_PREFIX, WRITE_COMMAND_UUID,
+    InputProcessor, current_preset, load_settings, make_handler, set_high_priority,
+    settings_path,
+)
 
-NINTENDO_MANUFACTURER_ID = 1363              # Company ID in the BLE advertisement
-SWITCH2_DATA_PREFIX = bytes([0x01, 0x00, 0x03, 0x7E])  # Marks Switch 2 controllers
-
-# GATT characteristics on the controller
-INPUT_REPORT_UUID = "ab7de9be-89fe-49ad-828f-118f09df7fd2"   # notifies input state
-WRITE_COMMAND_UUID = "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005"  # accepts commands (LEDs etc.)
-
-# Command to light up the player-1 LED (cosmetic, also confirms the write channel works)
-# Format: cmd(0x09) 91 01 subcmd(0x07=set LEDs) 00 len 00 00 + 8-byte payload
-SET_LED_P1 = bytes([0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00,
-                    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-
-# Two writes that switch the controller into extended (full) report mode.
-ENABLE_FULL_REPORTS_1 = bytes([0x0C, 0x91, 0x01, 0x02, 0x00, 0x04, 0x00, 0x00,
-                               0x2F, 0x00, 0x00, 0x00])
-ENABLE_FULL_REPORTS_2 = bytes([0x0C, 0x91, 0x01, 0x04, 0x00, 0x04, 0x00, 0x00,
-                               0x2F, 0x00, 0x00, 0x00])
-
-# ---------------------------------------------------------------------------
-# Input-report layout (Pro Controller 2)
-#   bytes 3..8   : 48-bit button bitmap (read big-endian below)
-#   bytes 10..12 : left stick,  12-bit X + 12-bit Y packed into 3 bytes
-#   bytes 13..15 : right stick, same packing
-# ---------------------------------------------------------------------------
-
-BUTTON_MASKS = {
-    0x000800000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
-    0x000400000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
-    0x000200000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_X,
-    0x000100000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_Y,
-    0x004000000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER,   # R
-    0x000000400000: vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER,    # L
-    0x000000020000: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP,
-    0x000000040000: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT,
-    0x000000010000: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN,
-    0x000000080000: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT,
-    0x000010000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_GUIDE,            # Home
-    0x000001000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK,             # Minus
-    0x000002000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_START,            # Plus
-    0x000004000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB,      # R-stick click
-    0x000008000000: vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB,       # L-stick click
-}
-MASK_ZL = 0x000000800000
-MASK_ZR = 0x008000000000
-
-STICK_DEADZONE = 0.08
-STICK_SCALE = 1.7   # Switch sticks don't reach the full 12-bit range; stretch to edges
-
-
-def decode_stick(b: bytes) -> tuple[int, int]:
-    """3 packed bytes -> (x, y) in Xbox range -32768..32767, centered & deadzoned."""
-    if len(b) != 3:
-        return 0, 0
-    raw_x = ((b[1] & 0x0F) << 8) | b[0]          # low 12 bits
-    raw_y = (b[2] << 4) | ((b[1] & 0xF0) >> 4)   # high 12 bits
-    x = (raw_x - 2048) / 2048.0
-    y = (raw_y - 2048) / 2048.0
-    if abs(x) < STICK_DEADZONE and abs(y) < STICK_DEADZONE:
-        return 0, 0
-    x = max(-1.0, min(1.0, x * STICK_SCALE))
-    y = max(-1.0, min(1.0, y * STICK_SCALE))
-    return int(x * 32767), int(y * 32767)
-
-
-def make_notification_handler(gamepad: "vg.VX360Gamepad"):
-    """Returns a callback that translates each BLE notification into gamepad state."""
-
-    def handle(_sender, data: bytearray):
-        if len(data) < 16:
-            return  # short/partial report, ignore
-
-        buttons = int.from_bytes(data[3:9], byteorder="big")
-
-        for mask, xusb_button in BUTTON_MASKS.items():
-            if buttons & mask:
-                gamepad.press_button(xusb_button)
-            else:
-                gamepad.release_button(xusb_button)
-
-        gamepad.left_trigger(255 if buttons & MASK_ZL else 0)
-        gamepad.right_trigger(255 if buttons & MASK_ZR else 0)
-
-        lx, ly = decode_stick(data[10:13])
-        rx, ry = decode_stick(data[13:16])
-        gamepad.left_joystick(x_value=lx, y_value=ly)
-        gamepad.right_joystick(x_value=rx, y_value=ry)
-
-        gamepad.update()
-
-    return handle
+# BLE identifiers, the button table and the stick maths live in switch2pro_core.py,
+# shared with the GUI. Settings (deadzones, remapping, Fast mode) are edited in the
+# GUI and saved to %APPDATA%\Switch2BTLink\settings.json; this console version
+# reads the same file, so both behave the same.
 
 
 async def find_controller():
@@ -162,6 +81,12 @@ async def find_controller():
 
 
 async def run():
+    settings = load_settings()
+    print(f"Settings: {current_preset(settings)} mode ({settings_path()})")
+    if settings.high_priority and set_high_priority(True):
+        print("High process priority enabled.")
+    processor = InputProcessor(settings)
+
     gamepad = vg.VX360Gamepad()   # creates the virtual Xbox pad (needs ViGEmBus)
     device = await find_controller()
 
@@ -181,9 +106,13 @@ async def run():
                 except Exception as e:
                     print(f"(init command failed, continuing anyway: {e})")
 
-                await client.start_notify(INPUT_REPORT_UUID, make_notification_handler(gamepad))
+                if settings.auto_center:
+                    processor.start_calibration()   # keep sticks still for a moment
+                await client.start_notify(INPUT_REPORT_UUID, make_handler(processor, gamepad))
                 print("Ready! Virtual Xbox 360 controller is live. Ctrl+C to quit.")
 
+            while processor.messages:
+                print(processor.messages.popleft())
             await asyncio.sleep(1)
 
         except KeyboardInterrupt:
